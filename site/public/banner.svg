@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="280" viewBox="0 0 1100 280" role="img" aria-labelledby="title desc">
+  <title id="title">freeloop — Little faces. Real work.</title>
+  <desc id="desc">The freeloop wordmark beside three expression keys: ready in Guava, thinking in Iris, and finished in Pistachio.</desc>
+  <rect x="1" y="1" width="1098" height="278" rx="25" fill="#29233a"/>
+  <g font-family="monospace" font-size="14" fill="#e3d8ff" letter-spacing="1.5">
+    <text x="52" y="51">OKTAMI LABS / TERMINAL TOOLS</text>
+    <text x="627" y="51">EXPRESSION KEYS</text>
+  </g>
+  <text x="45" y="166" fill="#fffaf5" font-family="system-ui,sans-serif" font-size="105" font-weight="700" letter-spacing="-8">freeloop</text>
+  <text x="52" y="223" fill="#ffd1dc" font-family="Georgia,serif" font-style="italic" font-size="33">Little faces. Real work.</text>
+  <path d="M564 38v203" fill="none" stroke="#665b72"/>
+  <!-- Letterpress-style keycaps. The expressions are paths, not uncommon font glyphs. -->
+  <g transform="translate(620 80) rotate(-5 64 66)">
+    <rect y="8" width="128" height="132" rx="14" fill="#aa8092"/><rect width="128" height="132" rx="14" fill="#ffd1dc"/>
+    <g fill="none" stroke="#29233a" stroke-width="4.7" stroke-linecap="round"><path d="M29 32q-18 25 0 50m70-50q18 25 0 50M48 61q16 17 32 0"/></g>
+    <g fill="#29233a"><circle cx="45" cy="50" r="5"/><circle cx="83" cy="50" r="5"/></g>
+    <text x="16" y="114" fill="#29233a" font-family="monospace" font-size="13">01 READY</text>
+  </g>
+  <g transform="translate(766 80)">
+    <rect y="8" width="128" height="132" rx="14" fill="#8b7fa8"/><rect width="128" height="132" rx="14" fill="#e3d8ff"/>
+    <g fill="none" stroke="#29233a" stroke-width="4.7" stroke-linecap="round"><path d="M24 32q-16 24 0 50m62-50q16 24 0 50M43 69h23m36-28q4-8 12-4 9 6-1 14-5 4-5 7"/></g>
+    <g fill="#29233a"><circle cx="38" cy="52" r="3.5"/><circle cx="69" cy="52" r="3.5"/><circle cx="108" cy="68" r="2.8"/></g>
+    <text x="16" y="114" fill="#29233a" font-family="monospace" font-size="13">02 THINK</text>
+  </g>
+  <g transform="translate(912 80) rotate(5 64 66)">
+    <rect y="8" width="128" height="132" rx="14" fill="#84a48b"/><rect width="128" height="132" rx="14" fill="#cbebce"/>
+    <g fill="none" stroke="#29233a" stroke-width="4.7" stroke-linecap="round" stroke-linejoin="round"><path d="M24 32q-16 24 0 50m62-50q16 24 0 50M32 52q6-10 12 0m18 0q6-10 12 0M38 61q15 18 30 0"/></g>
+    <path d="m107 28 3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#29233a"/>
+    <text x="16" y="114" fill="#29233a" font-family="monospace" font-size="13">04 DONE</text>
+  </g>
+</svg>

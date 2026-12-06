@@ -1,0 +1,47 @@
+{
+  "name": "@oktami-labs/freeloop",
+  "version": "0.1.0",
+  "description": "A small, steerable terminal coding agent with a shell, a notebook and a meter.",
+  "license": "MIT",
+  "author": "Oktami Labs",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Oktami-Labs/freeloop.git"
+  },
+  "homepage": "https://freeloop.oktami.com/",
+  "bugs": {
+    "url": "https://github.com/Oktami-Labs/freeloop/issues"
+  },
+  "bin": {
+    "freeloop": "bin/freeloop"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "files": [
+    "bin/freeloop",
+    "src/freeloop/*.py",
+    "src/freeloop/prompt.md",
+    "tui/dist/*.js",
+    "docs/guide.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "skills/office/SKILL.md",
+    "skills/office/worker.md",
+    "skills/office/bin/office"
+  ],
+  "dependencies": {
+    "@earendil-works/pi-tui": "1.8.0"
+  },
+  "scripts": {
+    "prepack": "npm --prefix tui run build"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

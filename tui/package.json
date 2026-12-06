@@ -1,0 +1,21 @@
+{
+  "name": "freeloop-tui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The terminal UI of freeloop, built on pi-tui",
+  "type": "module",
+  "bin": { "freeloop-tui": "dist/main.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=22.19.0" },
+  "dependencies": {
+    "@earendil-works/pi-tui": "1.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Run the bundled core with the same interpreter for foreground, RPC and Office processes."""
+import os
+import sys
+from pathlib import Path
+
+if sys.version_info < (3, 10):
+    sys.exit('freeloop requires Python 3.10+ on PATH as python3')
+root = Path(__file__).resolve().parent.parent
+# Use -m so signals, stdin, exit codes and exec'ing the Node TUI behave like the Python installation.
+os.environ['PYTHONPATH'] = os.pathsep.join(filter(None, (str(root / 'src'), os.environ.get('PYTHONPATH'))))
+os.execv(sys.executable, [sys.executable, '-m', 'freeloop', *sys.argv[1:]])

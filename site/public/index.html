@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>freeloop — Little faces. Real work.</title>
+    <meta name="description" content="A small, steerable coding agent for your terminal. Inspect the work, keep the conversation, and try its expressive little keyboard." />
+    <meta name="theme-color" content="#fffaf5" />
+    <meta property="og:title" content="freeloop — Little faces. Real work." />
+    <meta property="og:description" content="A terminal coding agent with a shell, a notebook, and a few very expressive keys. From Oktami Labs." />
+    <link rel="canonical" href="https://freeloop.oktami.com/" />
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/loop.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <a class="wordmark" href="/" aria-label="freeloop home"><img width="38" height="38" src="/mark.svg" alt="" />freeloop</a>
+      <nav aria-label="Main"><a href="https://github.com/Oktami-Labs/freeloop/blob/main/docs/guide.md">Field guide</a><a href="https://github.com/Oktami-Labs/freeloop">GitHub <span aria-hidden="true">↗</span></a></nav>
+    </header>
+    <main id="main">
+      <div class="hero">
+        <section class="intro" aria-labelledby="headline">
+          <p class="eyebrow"><i class="swatches" aria-hidden="true"></i> Open-source terminal agent</p>
+          <h1 id="headline">Little faces.<br /><em>Real work.</em></h1>
+          <p class="lead"><strong>freeloop</strong> is a coding agent you can steer. Give it a task, inspect the commands, and pick up the conversation right where you left it.</p>
+          <div class="install">
+            <span class="prompt" aria-hidden="true">❯</span><code id="command">npm i -g https://freeloop.oktami.com/cli.tgz</code>
+            <button type="button" class="copy" id="copy" aria-label="Copy installation command" hidden>Copy</button>
+          </div>
+          <p class="fine">macOS / Linux · Node 22.19+ · Python 3.10+<br />Then run <code>freeloop</code>. Use your ChatGPT plan or OpenRouter.</p>
+        </section>
+        <section class="instrument" aria-labelledby="pad-title" data-phase="ready">
+          <div class="instrument-head"><h2 id="pad-title">Expression pad</h2><span class="stamp">LOCAL DEMO</span></div>
+          <div class="display">
+            <div class="readout"><span>EX<span aria-hidden="true"> / </span><span id="index">01</span></span><span id="phase">Ready</span></div>
+            <div class="face" id="face" aria-hidden="true">(•‿•)</div>
+            <div class="screen-foot"><span class="meter" aria-hidden="true"></span><button type="button" id="copy-face" hidden>Copy face</button></div>
+          </div>
+          <fieldset id="keys" hidden>
+            <legend>Try a key <span>to preview the loop</span></legend>
+            <div class="pads">
+              <label><input type="radio" name="phase" value="ready" checked /><span><b>01</b>Ready</span></label>
+              <label><input type="radio" name="phase" value="think" /><span><b>02</b>Think</span></label>
+              <label><input type="radio" name="phase" value="work" /><span><b>03</b>Work</span></label>
+              <label><input type="radio" name="phase" value="done" /><span><b>04</b>Done</span></label>
+            </div>
+          </fieldset>
+          <div class="cue" aria-live="polite" aria-atomic="true"><b id="label">At the prompt</b><p id="line">“Which tests cover the editor?” Press Enter to start.</p></div>
+          <noscript><p class="fine">Enable JavaScript to try the other expressions. The install command works without it.</p></noscript>
+        </section>
+      </div>
+      <section class="notes" aria-labelledby="notes-title">
+        <div class="section-label"><h2 id="notes-title">Under the keys</h2><span>FL / 01—03</span></div>
+        <div class="notes-grid">
+          <article><span class="key-mark iris" aria-hidden="true">&gt;_</span><h3>One shell.</h3><p>Start with Bash. The agent can inspect a repo, change files, and run tests. Expand a step to see the actual command.</p></article>
+          <article><span class="key-mark aqua" aria-hidden="true">[ : ]</span><h3>An open notebook.</h3><p>The transcript lives on disk. The agent can edit its context; edits are checked and archived, not silently discarded.</p></article>
+          <article><span class="key-mark mint" aria-hidden="true">↵</span><h3>Your next move.</h3><p>Enter steers a running session. Esc stops the current step. Resume tomorrow with the same conversation.</p></article>
+        </div>
+      </section>
+    </main>
+    <footer><span>Typeset with care by <a href="https://github.com/Oktami-Labs">Oktami Labs</a></span><a href="https://github.com/Oktami-Labs/freeloop/blob/main/LICENSE">Open source · MIT ↗</a></footer>
+    <p id="feedback" class="feedback" role="status" aria-atomic="true"></p>
+  </body>
+</html>

@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+dist/
+node_modules/
+tui/dist/
+
+# Machine-local configuration, credentials, office worktrees, package output
+.DS_Store
+.env
+.env.*
+!.env.example
+.dev.vars*
+.freeloop/
+.wrangler/
+*.tgz
+**/.oktami-skill.json
+# Local sample output and installation/port notes, not part of the distribution.
+/artwork/
+/skills/office/PORT.md

@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""Office v3, FreeLoop port. Workers are ordinary, detached, resumable FreeLoop sessions."""
+import argparse
+import json
+import math
+import os
+import re
+import select
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from collections import deque
+from contextlib import ExitStack, nullcontext
+from pathlib import Path
+
+from freeloop import config, mailbox, office_terminal as terminal, timeline
+from freeloop.session import Session, SessionError, write_json
+
+SELF = Path(__file__).resolve()
+ROOT = config.home().resolve()
+
+
+def settings(a):
+    p = a.state / 'office.json'
+    if not p.exists():
+        raise ValueError(f'no office {a.office}; initialize it from the project directory first')
+    return json.loads(p.read_text())
+
+
+def cmd_init(a):
+    prev = settings(a) if (a.state / 'office.json').exists() else {}
+    a.min = prev.get('min', 2) if a.min is None else a.min
+    a.max = prev.get('max', 4) if a.max is None else a.max
+    if not 1 <= a.min <= a.max <= 32:
+        raise ValueError('expected 1 <= min <= max <= 32')
+    if prev and prev['cwd'] != str(Path.cwd()):
+        raise ValueError('that office belongs to another working directory; choose a different name')
+    if any(int(p.stem) > a.max for p in a.state.glob('[0-9]*.json')):
+        raise ValueError('free the slots above the new maximum first')
+    coord = os.getenv('FREELOOP_SESSION')
+    if coord:
+        session = Path(coord).resolve()
+        if session.parent != ROOT / 'sessions' or not (session / 'meta.json').is_file():
+            raise ValueError('invalid coordinator session for this FREELOOP_HOME')
+        addresses = session / 'office-addresses'
+        addresses.mkdir(mode=0o700, exist_ok=True)
+        write_json(addresses / (a.office + '.json'), {})
+    with claim(a.state, 'delivery', wait=True):
+        write_json(a.state / 'office.json', {'cwd': str(Path.cwd()), 'min': a.min, 'max': a.max,
+                                             'coordinator': Path(coord).name if coord else prev.get('coordinator')})
+    if coord and prev.get('coordinator') != Path(coord).name:
+        unsubscribe(a, prev.get('coordinator'))
+    (a.state / 'handoff').mkdir(exist_ok=True)
+    print(a.state)
+
+
+claim = mailbox.claim
+
+
+def unsubscribe(a, sid):
+    if not sid or Path(sid).name != sid:
+        return
+    folder = ROOT / 'sessions' / sid / 'office-addresses'
+    (folder / (a.office + '.json')).unlink(missing_ok=True)
+    try:
+        folder.rmdir()  # last Office: the coordinator can sleep indefinitely on the RPC queue again
+    except OSError:
+        pass
+
+
+def busy(state, slot):
+    try:
+        with claim(state, slot):
+            return False
+    except BlockingIOError:
+        return True
+
+
+def record(a, slot):
+    path = a.state / f'{slot}.json'
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+
+
+def launch(a):
+    cfg = config.load(ROOT)
+    brief = (sys.stdin.read() if a.task == '-' else a.task) if a.cmd != 'reopen' else ''
+    if a.cmd != 'reopen' and not brief.strip():
+        raise ValueError('empty task')
+    prev = record(a, a.slot)
+    if a.cmd == 'start' and prev:
+        raise ValueError('slot occupied; use send for a follow-up or reset for a fresh session')
+    if a.cmd != 'start' and not prev:
+        raise ValueError('empty slot; use start first')
+    name = f'{a.office}-w{a.slot}'
+    old_session = Session(ROOT / 'sessions' / prev['session']) if prev else None
+    old = old_session.read_meta() if prev else {}
+    if a.cmd == 'reopen' and prev.get('terminal') and terminal.alive(prev):
+        print(f'{name}: already open · {old_session.id}'); return
+    peer = os.getenv('FREELOOP_OFFICE_WORKER')
+    sender = 'coordinator' if os.getenv('FREELOOP_SESSION') else 'user (terminal)'
+    if peer:
+        mine = next((p for p in a.state.glob('[0-9]*.json') if json.loads(p.read_text())['session'] == peer), None)
+        if a.cmd != 'send' or not mine or old_session.id == peer or not prev.get('terminal') or not terminal.alive(prev):
+            raise ValueError('workers can message only a live peer in the same office')
+        sender = f'{a.office}-w{mine.stem} (peer)'
+    if prev and prev.get('terminal') and terminal.alive(prev) and a.cmd == 'send':
+        mailbox.post(old_session.dir / 'office-inbox', sender, brief)
+        print(f'{name}: {old_session.id} · message queued')
+        return
+    with claim(a.state, a.slot):
+        check_idle(prev)
+        if a.cmd == 'compact':
+            brief = 'Compact your own editable transcript; preserve decisions, paths and next steps. Focus: ' + brief
+            if prev.get('terminal') and terminal.alive(prev):
+                mailbox.post(old_session.dir / 'office-inbox', 'coordinator', brief)
+                print(f'compacting {name} · {old_session.id}')
+                return
+        coord = os.getenv('FREELOOP_SESSION')
+        defaults = Session(Path(coord)).read_meta() if coord else {}
+        prefs = config.remembered(ROOT)
+        model = getattr(a, 'model', None) or old.get('model') or defaults.get('model') or prefs.get('model') or cfg['model']
+        effort = getattr(a, 'effort', None) or old.get('reasoning_effort', defaults.get('reasoning_effort', prefs.get('effort', cfg['reasoning_effort'])))
+        cwd = Path(getattr(a, 'cwd', None) or old.get('workdir') or settings(a)['cwd']).expanduser().resolve()
+        if not cwd.is_dir():
+            raise ValueError(f'no worker directory: {cwd}')
+        if not model.startswith('chatgpt:') and not os.getenv(cfg['api_key_env']):
+            raise ValueError(f'{cfg["api_key_env"]} is unavailable to the worker. Use a signed-in ChatGPT model '
+                             'or launch from a terminal with the key. Do not put keys in a task.')
+        host = terminal.choose()
+        s = old_session if a.cmd in ('send', 'compact', 'reopen') else Session.create(ROOT, cwd, model, effort)
+        guide = (SELF.parents[1] / 'worker.md').read_text()
+        for k, v in {'STATE': a.state, 'SLOT': a.slot, 'OFFICE': a.office, 'NAME': name, 'HELPER': SELF}.items():
+            guide = guide.replace('{{' + k + '}}', str(v))
+        write_json(s.dir / 'office-worker.json', {'state': str(a.state), 'slot': a.slot, 'name': name, 'guide': guide})
+        task = brief.strip() or (prev or {}).get('task') or old.get('task') or 'resumed worker'
+        rec = {'session': s.id, 'name': name, 'terminal': host, 'task': task.splitlines()[0][:120]}
+        # Boot the replacement before retiring the old terminal. No task is dispatched until ready.
+        ready = s.dir / 'office-ready'
+        ready.unlink(missing_ok=True)
+        (s.dir / 'office-start-error').unlink(missing_ok=True)
+        terminal.start(rec, cwd, ROOT)
+        try:
+            deadline = time.monotonic() + 30
+            while not ready.exists():
+                error = s.dir / 'office-start-error'
+                if error.exists():
+                    raise ValueError(error.read_text())
+                if time.monotonic() > deadline or (time.monotonic() > deadline - 29 and not terminal.alive(rec)):
+                    raise ValueError(f'worker did not open its session; check model/sign-in and {ROOT / "tui.log"}')
+                time.sleep(.1)
+            if not prev or prev['session'] != s.id:
+                terminal.stop(prev, ROOT)
+            write_json(a.state / f'{a.slot}.json', rec)
+            if brief:
+                mailbox.post(s.dir / 'office-inbox', 'coordinator', brief)
+        except BaseException:
+            terminal.stop(rec, ROOT)
+            raise
+        print(f'{name}: {s.id} · {cwd}')
+
+
+def check_idle(rec):
+    if rec and rec.get('terminal') and terminal.alive(rec):
+        if any((ROOT / 'sessions' / rec['session'] / 'office-inbox').glob('*.json')):
+            raise ValueError('worker is busy (mail queued); wait for its step to finish')
+    elif rec:
+        # A detached terminal can disappear slightly before its RPC core saves and exits.
+        # An independently resumed legacy session must also be left alone.
+        session = Session(ROOT / 'sessions' / rec['session'])
+        deadline = time.monotonic() + 3
+        while True:
+            try:
+                with session.lock():
+                    return
+            except SessionError:
+                if time.monotonic() >= deadline:
+                    raise ValueError(f'worker {session.id} is busy in another FreeLoop session') from None
+                time.sleep(.05)
+
+
+def cmd_tell(a):
+    r = record(a, a.slot)
+    if not r or Path(os.environ.get('FREELOOP_SESSION', '')).resolve() != ROOT / 'sessions' / r['session']:
+        raise ValueError('tell must be run by the worker occupying this slot')
+    mailbox.post(a.state / 'inbox', f'{a.office}-w{a.slot}', sys.stdin.read() if a.task == '-' else a.task)
+    print('sent to coordinator')
+
+
+def cmd_ls(a):
+    o = settings(a)
+    print(f'{a.office} · coordinator {o.get("coordinator") or "offline"} · {o["min"]}-{o["max"]} workers')
+    rows = []
+    for slot in range(1, o['max'] + 1):
+        r = record(a, slot)
+        if not r:
+            continue
+        s = Session(ROOT / 'sessions' / r['session'])
+        m = s.read_meta()
+        state = 'busy' if busy(a.state, slot) else 'idle'
+        if r.get('terminal'):
+            if not terminal.alive(r):
+                state = 'stopped'
+            elif (s.dir / 'office-question.json').exists():
+                state = 'blocked'
+            elif any((s.dir / 'office-inbox').glob('*.json')):
+                state = 'busy'
+        elif state == 'idle':
+            state = 'legacy'
+        rows.append((str(slot), f'{a.office}-w{slot}', state, str(m['last_context_tokens']), s.id,
+                     m['workdir'], timeline.preview(r.get('task') or m['task'], 70)))
+    if not rows:
+        print('(no workers)'); return
+    table = [('slot', 'name', 'state', 'ctx', 'session', 'cwd', 'task'), *rows]
+    widths = [max(len(v) for v in column) for column in zip(*table)]
+    for row in table:
+        print('  '.join(v.ljust(w) for v, w in zip(row, widths)).rstrip())
+
+
+def cmd_tail(a):
+    r = record(a, a.slot)
+    if not r:
+        raise ValueError('empty slot')
+    s = Session(ROOT / 'sessions' / r['session'])
+    if not r.get('terminal') and not busy(a.state, a.slot) and not s.events.exists():
+        print(f"Legacy worker has no journal; check {r['result']} and {r['result']}.log")
+    for line in deque(timeline.journal_lines(s.events, False), maxlen=a.n):
+        try:
+            print(timeline.render(json.loads(line)))
+        except ValueError:
+            pass  # writer may be halfway through its last line
+    if (s.dir / 'office-question.json').exists():
+        print('blocked: ' + json.loads((s.dir / 'office-question.json').read_text())['question'])
+    m = s.read_meta()
+    if not busy(a.state, a.slot) and m['summary']:
+        print(f"{m['status']}: {m['summary']}")
+
+
+def cmd_watch(a):
+    shown = detached = None
+    while True:
+        r = record(a, a.slot)
+        sid = r and r['session']
+        name = f'{a.office}-w{a.slot}'
+        if r and r.get('terminal') and terminal.alive(r):
+            if detached != sid:
+                print('\033[2J\033[H', end='', flush=True)
+                rc = terminal.attach(r)
+                detached, shown = sid, None
+                if rc:
+                    print('Could not attach the worker terminal.', flush=True)
+                continue
+            label = 'detached · Enter to reattach · Ctrl-C to close'
+        else:
+            detached = None
+            label = 'free' if not r else ('stopped' if r.get('terminal') else 'legacy worker · send to reopen interactively')
+        if shown != (sid, label):
+            print(f'\033[2J\033[H{name}  ·  {label}', flush=True)
+            shown = sid, label
+        if select.select([sys.stdin], [], [], 1)[0]:
+            if not sys.stdin.readline():
+                return
+            detached = None
+
+
+def cmd_stop(a):
+    slots = list(range(1, settings(a)['max'] + 1)) if a.slot == 'all' else [a.slot]
+    with ExitStack() as locks:
+        for slot in slots:
+            locks.enter_context(claim(a.state, slot))
+            check_idle(record(a, slot))
+        for slot in slots:
+            rec = record(a, slot)
+            if rec:
+                terminal.stop(rec, ROOT)
+                (a.state / f'{slot}.json').unlink()
+                print(f"freed slot {slot}; session kept: {rec['session']}")
+        if a.slot == 'all':
+            with claim(a.state, 'delivery', wait=True):
+                o = settings(a)
+                unsubscribe(a, o.get('coordinator'))
+                write_json(a.state / 'office.json', {**o, 'coordinator': None})
+
+
+
+def cmd_panes(a):
+    o = settings(a)
+    n = o['max'] if a.slots is None else a.slots
+    if not 1 <= n <= o["max"]:
+        raise ValueError("pane count outside configured range")
+    office = a.office
+    def watch(i):
+        return shlex.join(['env', f'FREELOOP_HOME={ROOT}', sys.executable, str(SELF), 'watch', office, str(i)])
+    if os.environ.get("TMUX") and shutil.which("tmux"):
+        win = f"office-{office}"
+        target = subprocess.check_output(["tmux", "new-window", "-P", "-F", "#{window_id}", "-n", win, watch(1)], text=True).strip()
+        for i in range(2, n + 1):
+            subprocess.run(["tmux", "split-window", "-t", target, watch(i)], check=True)
+            subprocess.run(["tmux", "select-layout", "-t", target, "tiled"], check=True)
+        print(f"opened tmux window {win} with {n} panes")
+        return
+    if os.environ.get("TERM_PROGRAM") == "WarpTerminal":
+        slots = list(range(1, n + 1))
+        top = math.ceil(n / 2) if n >= 4 else n
+        rows = [slots[:top], slots[top:]] if n >= 4 else [slots]
+        lines = [f'name = "office {office}"', f'title = "office · {office}"', 'color = "magenta"', ""]
+
+        def split(pid, direction, kids):
+            lines.extend(["[[panes]]", f'id = "{pid}"', f'split = "{direction}"',
+                          "children = [" + ", ".join(f'"{k}"' for k in kids) + "]", ""])
+
+        if n == 1:
+            pass  # the only terminal is the root pane
+        elif len(rows) == 1:
+            split("root", "horizontal", [f"w{i}" for i in slots])
+        else:
+            split("root", "vertical", ["row1", "row2"])
+            for r, row in enumerate(rows, 1):
+                split(f"row{r}", "horizontal", [f"w{i}" for i in row])
+        for i in slots:
+            pane = f"w{i}" if n > 1 else "root"
+            lines.extend(["[[panes]]", f'id = "{pane}"', 'type = "terminal"', f'directory = {json.dumps(o["cwd"])}',
+                          f"commands = [{json.dumps(watch(i))}]", ""])
+        cfg_dir = Path.home() / ".warp" / "tab_configs"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        stem = f"freeloop-office-{office}"
+        (cfg_dir / f"{stem}.toml").write_text("\n".join(lines))
+        subprocess.run(["open", f"warp://tab_config/{stem}"], check=True)
+        print(f"opened Warp tab '{stem}' with {n} panes; config: {cfg_dir / (stem + '.toml')}")
+        return
+    print("No supported terminal splitter found (Warp or tmux). Open a pane per slot and run:")
+    for i in range(1, n + 1):
+        print("  " + watch(i))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='cmd', required=True)
+    for cmd in ('init', 'path', 'start', 'reopen', 'send', 'reset', 'compact', 'tail', 'tell', 'ls', 'watch', 'panes', 'stop'):
+        p = sub.add_parser(cmd)
+        p.add_argument('office')
+        if cmd not in ('init', 'path', 'ls', 'panes'):
+            p.add_argument('slot')
+        if cmd == 'init':
+            p.add_argument('--min', type=int)
+            p.add_argument('--max', type=int)
+        if cmd in ('start', 'reset'):
+            p.add_argument('--cwd')
+            p.add_argument('--model')
+            p.add_argument('--effort', choices=[e for e in config.EFFORTS if e])
+        if cmd == 'tail':
+            p.add_argument('-n', type=int, default=8, choices=range(1, 101), metavar='1..100')
+        if cmd == 'panes':
+            p.add_argument('--slots', type=int)
+        if cmd in ('start', 'send', 'reset', 'tell'):
+            p.add_argument('--task', required=True)
+        if cmd == 'compact':
+            p.add_argument('task', nargs='?', default='preserve the current work')
+    a = parser.parse_args()
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', a.office):
+        parser.error('office name must be a short lowercase slug')
+    a.state = ROOT / 'office' / a.office
+    if os.getenv('FREELOOP_OFFICE_WORKER') and a.cmd in ('init', 'start', 'stop', 'reopen', 'reset', 'compact'):
+        raise ValueError('worker panes report with tell; only the coordinator manages the office')
+    if a.cmd == 'init':
+        a.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    commands = {'init': cmd_init, 'ls': cmd_ls, 'watch': cmd_watch, 'tail': cmd_tail, 'stop': cmd_stop,
+                'tell': cmd_tell, 'panes': cmd_panes, 'path': lambda a: print(a.state)}
+    # Serialize writers (send vs reset/stop in particular); worker replies and readers never wait for a launch.
+    guard = claim(a.state, 'office', wait=True) if a.cmd in ('init', 'start', 'reopen', 'reset', 'send', 'compact', 'stop') else nullcontext()
+    if a.cmd != 'init':
+        settings(a)  # useful error even if the state directory doesn't exist yet
+    with guard:
+        if a.cmd != 'init':
+            o = settings(a)
+            if getattr(a, 'slot', None) is not None and not (a.cmd == 'stop' and a.slot == 'all'):
+                a.slot = int(a.slot)
+                if not 1 <= a.slot <= o['max']:
+                    parser.error('slot outside the configured range')
+            coord = os.getenv('FREELOOP_SESSION')
+            if a.cmd in ('start', 'reopen', 'send', 'reset', 'compact', 'stop') and coord and not os.getenv('FREELOOP_OFFICE_WORKER') and o.get('coordinator') not in (None, Path(coord).name):
+                raise ValueError('another session coordinates this office; init from its project to take it over')
+        commands.get(a.cmd, launch)(a)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except BlockingIOError:
+        sys.exit('office: worker is busy; wait for its step to finish')
+    except (ValueError, OSError, subprocess.SubprocessError, config.ConfigError) as exc:
+        sys.exit(f'office: {exc}')
+    except KeyboardInterrupt:
+        sys.exit(130)

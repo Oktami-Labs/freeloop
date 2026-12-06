@@ -1,0 +1,7 @@
+# Maintainer release checklist
+
+1. Confirm version parity in the root npm manifest and lock, `pyproject.toml`, `src/freeloop/__init__.py` and the Python lock. Confirm the GitHub target is **Oktami-Labs/freeloop** and the intended visibility is public.
+2. Run the tests and `sh scripts/check-package.sh`. Review `npm pack --dry-run` and third-party notices. The package uses the prebuilt TUI; do not attach an unbuilt checkout, local artwork, credentials, updater markers or session data.
+3. `npm pack --pack-destination "$OUT"`, rename the tarball to `freeloop.tgz`, and record its SHA-256. From the reviewed commit create `vX.Y.Z` and a GitHub Release with this asset and checksum. Do not silently replace an existing release. The landing page's `/cli.tgz` redirects to the latest stable release asset. Publishing to the npm registry is a separate, optional authenticated operation.
+4. With authorization for `freeloop.oktami.com`, deploy **only** `site/public/` via `wrangler deploy --config site/wrangler.jsonc`. No site secrets, build server, analytics, or access to the agent are required. Verify HTTPS, keyboard interaction, reduced motion and responsive layout, the download redirect, and a fresh install using the public URL.
+5. Report what actually shipped, the tag, checksum, install path, and any unverified platforms or provider paths. Rollback: select the preceding GitHub release as latest and roll back the dedicated Cloudflare worker deployment; never reset unrelated DNS or account settings.
